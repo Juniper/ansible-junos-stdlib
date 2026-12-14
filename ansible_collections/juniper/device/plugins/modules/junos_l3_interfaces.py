@@ -136,6 +136,11 @@ options:
             description:
             - Mark this address as preferred on the interface.
             type: bool
+          eui_64:
+            description:
+            - Enable EUI-64 address generation for this IPv6 prefix.
+            - Set to C(true) to add C(eui-64). C(false) is not supported; omit this option for a normal static IPv6 address.
+            type: bool
           virtual_gateway_address:
             description:
             - Virtual gateway IPv6 address associated with this interface address.

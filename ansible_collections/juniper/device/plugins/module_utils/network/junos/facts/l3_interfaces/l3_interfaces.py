@@ -206,6 +206,8 @@ class L3_interfacesFacts(object):
 
     def _render_ip_address(self, address_cfg):
         ip_address = {"address": address_cfg.get("name")}
+        if "eui-64" in address_cfg:
+            ip_address["eui_64"] = True
         if "preferred" in address_cfg:
             ip_address["preferred"] = True
         if "virtual-gateway-address" in address_cfg:

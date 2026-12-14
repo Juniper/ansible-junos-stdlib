@@ -271,6 +271,12 @@ class L3_interfaces(ConfigBase):
             else:
                 ip_addresses = build_child_xml_node(ip_protocol, "address")
                 build_child_xml_node(ip_addresses, "name", ip_addr["address"])
+                if protocol == "ipv6" and ip_addr.get("eui_64") is not None:
+                    if ip_addr["eui_64"] is False:
+                        self._module.fail_json(
+                            msg="eui_64=false is not supported; omit eui_64 or set it to true",
+                        )
+                    build_child_xml_node(ip_addresses, "eui-64")
                 if ip_addr.get("preferred"):
                     build_child_xml_node(ip_addresses, "preferred")
                 if ip_addr.get("virtual_gateway_address") is not None:

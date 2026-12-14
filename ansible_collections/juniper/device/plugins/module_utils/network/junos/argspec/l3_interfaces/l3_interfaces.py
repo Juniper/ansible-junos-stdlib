@@ -35,6 +35,7 @@ class L3_interfacesArgs(object):  # pylint: disable=R0903
                     "elements": "dict",
                     "options": {
                         "address": {"type": "str"},
+                        "eui_64": {"type": "bool"},
                         "preferred": {"type": "bool"},
                         "virtual_gateway_address": {"type": "str"},
                     },

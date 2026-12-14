@@ -304,6 +304,63 @@ class TestJunosL3InterfacesModule(TestJunosModule):
         ]
         self.execute_module(changed=False, commands=commands)
 
+    def test_eui_64_render_parse_and_gather(self):
+        ns = {"nc": "urn:ietf:params:xml:ns:netconf:base:1.0"}
+        config = [
+            dict(
+                name="irb",
+                unit=222,
+                ipv6=[
+                    dict(address="fd01:976a:d604:2030::/64", eui_64=True),
+                    dict(address="fd01:976a:d604:2031::10/64"),
+                ],
+            ),
+        ]
+        set_module_args(dict(config=config, state="rendered"))
+        rendered = self.execute_module(changed=False)["rendered"]
+        interface = etree.fromstring(rendered.encode()).find("nc:interface", ns)
+        addresses = interface.findall("nc:unit/nc:family/nc:inet6/nc:address", ns)
+        self.assertEqual(addresses[0].find("nc:name", ns).text, "fd01:976a:d604:2030::/64")
+        self.assertIsNotNone(addresses[0].find("nc:eui-64", ns))
+        self.assertEqual(addresses[1].find("nc:name", ns).text, "fd01:976a:d604:2031::10/64")
+        self.assertIsNone(addresses[1].find("nc:eui-64", ns))
+
+        xml = (
+            '<rpc-reply><configuration><interfaces><interface><name>irb</name>'
+            "<unit><name>222</name><family><inet6>"
+            "<address><name>fd01:976a:d604:2030::/64</name><eui-64/></address>"
+            "<address><name>fd01:976a:d604:2031::10/64</name></address>"
+            "</inet6></family></unit></interface></interfaces></configuration></rpc-reply>"
+        )
+        for state in ("parsed", "gathered"):
+            with self.subTest(state=state):
+                args = dict(state=state)
+                if state == "parsed":
+                    args["running_config"] = xml
+                else:
+                    self.get_config.side_effect = lambda *args, **kwargs: etree.fromstring(xml.encode())
+                set_module_args(args)
+                result = self.execute_module(changed=False)
+                ipv6 = result[state][0]["ipv6"]
+                self.assertTrue(ipv6[0]["eui_64"])
+                self.assertNotIn("eui_64", ipv6[1])
+
+    def test_eui_64_false_is_rejected(self):
+        set_module_args(
+            dict(
+                config=[
+                    dict(
+                        name="irb",
+                        unit=222,
+                        ipv6=[dict(address="fd01:976a:d604:2030::/64", eui_64=False)],
+                    ),
+                ],
+                state="rendered",
+            ),
+        )
+        result = self.execute_module(failed=True)
+        self.assertIn("eui_64=false is not supported", result["msg"])
+
     def test_virtual_gateway_facts(self):
         for state in ("parsed", "gathered"):
             with self.subTest(state=state):
