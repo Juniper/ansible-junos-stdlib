@@ -400,6 +400,15 @@ class Routing_instances(ConfigBase):
         delete = {"delete": "delete"}
         if next_hops == []:
             self._module.fail_json(msg="next_hop must contain at least one next hop for {0}".format(route["destination"]))
+        if action in ("discard", "reject") and next_hops:
+            self._module.fail_json(msg="action {0} is mutually exclusive with next_hop".format(action))
+        if action == "active":
+            if route.get("active") is False:
+                self._module.fail_json(msg="action active conflicts with active=false")
+            action = None
+            route_active = True
+        else:
+            route_active = route.get("active")
         if action is not None or next_hops is not None:
             old_action = previous.get("action")
             old_hops = previous.get("next_hop", [])
@@ -413,7 +422,7 @@ class Routing_instances(ConfigBase):
             for hop in next_hops or []:
                 if hop not in old_hops:
                     build_child_xml_node(node, "next-hop", hop)
-        active = route.get("active")
+        active = route_active
         if active is not None and active != previous.get("active"):
             if previous.get("active") is not None:
                 build_child_xml_node(node, "passive" if active else "active", attrib=delete)

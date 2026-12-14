@@ -323,8 +323,11 @@ options:
                 type: str
                 required: true
               action:
-                description: Route action. Mutually exclusive with I(next_hop).
-                choices: [discard, reject]
+                description:
+                  - Route action.
+                  - C(discard) and C(reject) are mutually exclusive with I(next_hop).
+                  - C(active) may be used together with I(next_hop).
+                choices: [discard, reject, active]
                 type: str
               next_hop:
                 description: Forwarding next hops. When specified, replaces the route's existing next hops or discard/reject action.

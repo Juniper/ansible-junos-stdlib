@@ -282,6 +282,15 @@ class TestJunosRouting_instancesModule(TestJunosModule):
         set_module_args(dict(state="rendered", config=[dict(name="blue", routing_options=[dict(static=[route])])]))
         self.assertIn("mutually exclusive", self.execute_module(failed=True)["msg"])
 
+    def test_static_route_active_action_with_next_hop(self):
+        route = dict(destination="3.3.3.3/32", action="active", next_hop=["5.5.5.5"])
+        set_module_args(dict(state="rendered", config=[dict(name="blue", routing_options=[dict(static=[route])])]))
+        rendered = self.execute_module()["rendered"]
+        route_xml = self.instance_from_command(rendered)["routing-options"]["static"]["route"]
+        self.assertEqual(route_xml["name"], "3.3.3.3/32")
+        self.assertEqual(route_xml["next-hop"], "5.5.5.5")
+        self.assertIsNone(route_xml["active"])
+
     def test_static_route_requires_action_tag_or_next_hop(self):
         route = dict(destination="1.1.1.1/32", install=True)
         set_module_args(dict(state="rendered", config=[dict(name="blue", routing_options=[dict(static=[route])])]))
