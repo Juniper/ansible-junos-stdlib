@@ -11,12 +11,15 @@ Version 2.0.9 (2026-12-15)
 Enhancements
 ------------
 - Supported additional features in juniper.device.junos_bgp_global, juniper.device.junos_routing_options
-  juniper.device.junos_l3_interfaces juniper.device.junos_bgp_address_family and juniper.device.junos_routing_instances module
-  #909 #904 #886 #915 #916 #918 #921 #917 #923 #922 #920 #924 #926
+  juniper.device.junos_l3_interfaces juniper.device.junos_bgp_address_family juniper.device.junos_ping
+  and juniper.device.junos_routing_instances module
+  #909 #916 #921 #917 #923 #922 #920 #924 #926
 
 Bug Fixed
 ---------
-- None 
+- juniper.device.rpc missing documentation for kwargs allow_bool_values #904 
+- Fixed bugs in juniper.device.junos_l3_interfaces juniper.device.junos_bgp_global juniper.device.junos_bgp_address_family  
+  #886 #915 #916 #918
 
 Version 2.0.8 (2026-11-13)
 --------------------------
