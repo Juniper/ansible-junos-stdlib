@@ -93,8 +93,6 @@ class L3_interfacesFacts(object):
                 </configuration>
                 """
             data = self.get_config(connection, config_filter)
-        data_string = etree.tostring(data, pretty_print=True).decode()
-
         if isinstance(data, str):
             data = etree.fromstring(
                 to_bytes(data, errors="surrogate_then_replace"),
@@ -143,9 +141,26 @@ class L3_interfacesFacts(object):
         )
         # Identity keys must be set for any l3-relevant unit, including
         # description-only / vlan-id-only units that carry no <family>.
-        if "description" in unit or "vlan-id" in unit or has_l3_family:
+        if (
+            "description" in unit
+            or "vlan-id" in unit
+            or has_l3_family
+            or any(
+                key in unit
+                for key in (
+                    "virtual-gateway-accept-data",
+                    "virtual-gateway-v4-mac",
+                    "virtual-gateway-v6-mac",
+                )
+            )
+        ):
             interface["name"] = int_dict["name"]
             interface["unit"] = unit["name"]
+        if "virtual-gateway-accept-data" in unit:
+            interface["virtual_gateway_accept_data"] = True
+        for key in ("virtual-gateway-v4-mac", "virtual-gateway-v6-mac"):
+            if key in unit:
+                interface[key.replace("-", "_")] = unit[key]
         if "vlan-tagging" in int_dict:
             interface["vlan_tagging"] = True
         if "description" in unit:
@@ -191,6 +206,10 @@ class L3_interfacesFacts(object):
 
     def _render_ip_address(self, address_cfg):
         ip_address = {"address": address_cfg.get("name")}
+        if "eui-64" in address_cfg:
+            ip_address["eui_64"] = True
         if "preferred" in address_cfg:
             ip_address["preferred"] = True
+        if "virtual-gateway-address" in address_cfg:
+            ip_address["virtual_gateway_address"] = address_cfg["virtual-gateway-address"]
         return ip_address

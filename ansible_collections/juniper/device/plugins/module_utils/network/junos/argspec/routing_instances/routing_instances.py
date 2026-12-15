@@ -55,6 +55,7 @@ class Routing_instancesArgs(object):  # pylint: disable=R0903
                     "options": {
                         "name": {"type": "str"},
                         "protect_interface": {"type": "str"},
+                        "active": {"type": "bool"},
                     },
                     "type": "list",
                 },
@@ -82,9 +83,51 @@ class Routing_instancesArgs(object):  # pylint: disable=R0903
                 "no_vrf_propagate_ttl": {"type": "bool"},
                 "qualified_bum_pruning_mode": {"type": "bool"},
                 "route_distinguisher": {"type": "str"},
+                "service_type": {
+                    "type": "str",
+                    "choices": ["vlan-aware", "vlan-based", "vlan-bundle"],
+                },
+                "vrf_table_label": {"type": "bool"},
+                "vrf_target": {
+                    "type": "dict",
+                    "options": {"target": {"type": "str"}, "auto": {"type": "bool"}},
+                },
+                "vtep_source_interface": {
+                    "type": "dict",
+                    "options": {
+                        "name": {"type": "str"},
+                        "family": {"type": "str", "choices": ["inet", "inet6"]},
+                    },
+                },
+                "vlans": {
+                    "type": "list",
+                    "elements": "dict",
+                    "options": {
+                        "name": {"type": "str", "required": True},
+                        "vlan_id": {"type": "int"},
+                        "interfaces": {"type": "list", "elements": "str"},
+                        "l3_interface": {"type": "str"},
+                        "vxlan": {"type": "dict", "options": {"vni": {"type": "int"}}},
+                    },
+                },
                 "routing_options": {
                     "elements": "dict",
                     "options": {
+                        "router_id": {"type": "str"},
+                        "multipath": {"type": "bool"},
+                        "static": {
+                            "type": "list",
+                            "elements": "dict",
+                            "required_one_of": [["action", "tag", "next_hop", "active", "install"]],
+                            "options": {
+                                "destination": {"type": "str", "required": True},
+                                "action": {"type": "str", "choices": ["discard", "reject", "active"]},
+                                "next_hop": {"type": "list", "elements": "str"},
+                                "active": {"type": "bool"},
+                                "tag": {"type": "int"},
+                                "install": {"type": "bool"},
+                            },
+                        },
                         "family": {"choices": ["ipv4", "ipv6"], "type": "str"},
                         "maximum_prefixes": {"type": "int"},
                         "name": {"type": "str"},
@@ -95,6 +138,28 @@ class Routing_instancesArgs(object):  # pylint: disable=R0903
                 "protocols": {
                     "elements": "dict",
                     "options": {
+                        "encapsulation": {"type": "str"},
+                        "default_gateway": {"type": "str", "choices": ["advertise", "do-not-advertise", "no-gateway-community"]},
+                        "irb_symmetric_routing": {
+                            "type": "dict",
+                            "options": {"vni": {"type": "int", "required": True}},
+                        },
+                        "ip_prefix_routes": {
+                            "type": "dict",
+                            "options": {
+                                "advertise": {"type": "str", "choices": ["gateway-address", "direct-nexthop"]},
+                                "encapsulation": {"type": "str", "choices": ["mpls", "vxlan", "srv6"]},
+                                "vni": {"type": "int"},
+                            },
+                        },
+                        "vni_options": {
+                            "type": "list",
+                            "elements": "dict",
+                            "options": {
+                                "vni": {"type": "int", "required": True},
+                                "vrf_target": {"type": "str"},
+                            },
+                        },
                         "family": {"choices": ["ipv4", "ipv6"], "type": "str"},
                         "group": {"type": "str"},
                         "maximum_prefixes": {"type": "int"},

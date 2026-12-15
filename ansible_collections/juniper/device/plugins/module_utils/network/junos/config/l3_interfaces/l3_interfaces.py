@@ -210,6 +210,10 @@ class L3_interfaces(ConfigBase):
                   the current configuration
         """
         intf_xml = []
+        existing_l3_intfs = {
+            (intf["name"], str(intf["unit"])): intf for intf in have
+            if "name" in intf and "unit" in intf
+        }
         for config in want:
             root_node, unit_node = self._get_common_xml_node(config["name"])
             if config.get("vlan_tagging"):
@@ -219,6 +223,23 @@ class L3_interfaces(ConfigBase):
                 build_child_xml_node(unit_node, "description", config["description"])
             if config.get("vlan_id") is not None:
                 build_child_xml_node(unit_node, "vlan-id", str(config["vlan_id"]))
+            accept_data = config.get("virtual_gateway_accept_data")
+            current = existing_l3_intfs.get((config["name"], str(config["unit"])), {})
+            if accept_data is True:
+                build_child_xml_node(unit_node, "virtual-gateway-accept-data")
+            elif accept_data is False and (
+                self._module.params["state"] == "rendered"
+                or (
+                    self._module.params["state"] == "merged"
+                    and current.get("virtual_gateway_accept_data")
+                )
+            ):
+                build_child_xml_node(
+                    unit_node, "virtual-gateway-accept-data", None, {"delete": "delete"},
+                )
+            for key in ("virtual_gateway_v4_mac", "virtual_gateway_v6_mac"):
+                if config.get(key) is not None:
+                    build_child_xml_node(unit_node, key.replace("_", "-"), config[key])
             if config.get("ipv4"):
                 self.build_ipaddr_et(config, unit_node)
             if config.get("ipv6"):
@@ -242,12 +263,28 @@ class L3_interfaces(ConfigBase):
             build_child_xml_node(ip_protocol, "mtu", int(config.get("mtu")))
         for ip_addr in config[protocol]:
             if ip_addr["address"] == "dhcp" and protocol == "ipv4":
+                if ip_addr.get("virtual_gateway_address") is not None:
+                    self._module.fail_json(
+                        msg="virtual_gateway_address cannot be configured with DHCP",
+                    )
                 build_child_xml_node(ip_protocol, "dhcp")
             else:
                 ip_addresses = build_child_xml_node(ip_protocol, "address")
                 build_child_xml_node(ip_addresses, "name", ip_addr["address"])
+                if protocol == "ipv6" and ip_addr.get("eui_64") is not None:
+                    if ip_addr["eui_64"] is False:
+                        self._module.fail_json(
+                            msg="eui_64=false is not supported; omit eui_64 or set it to true",
+                        )
+                    build_child_xml_node(ip_addresses, "eui-64")
                 if ip_addr.get("preferred"):
                     build_child_xml_node(ip_addresses, "preferred")
+                if ip_addr.get("virtual_gateway_address") is not None:
+                    build_child_xml_node(
+                        ip_addresses,
+                        "virtual-gateway-address",
+                        ip_addr["virtual_gateway_address"],
+                    )
 
     def _state_deleted(self, want, have):
         """Generate XML configuration to remove the current configuration of the provided objects.
@@ -255,17 +292,28 @@ class L3_interfaces(ConfigBase):
         :returns: The XML configuration necessary to remove the current configuration of the provided objects.
         """
         intf_xml = []
-        existing_l3_intfs = {l3_intf["name"] for l3_intf in have}
+        existing_l3_intfs = {
+            (l3_intf["name"], str(l3_intf["unit"])): l3_intf for l3_intf in have
+        }
         if not want:
             want = have
         for config in want:
-            if config["name"] not in existing_l3_intfs:
+            intf = existing_l3_intfs.get((config["name"], str(config["unit"])))
+            if not intf:
                 continue
             root_node, unit_node = self._get_common_xml_node(config["name"])
             build_child_xml_node(unit_node, "name", str(config["unit"]))
             family = build_child_xml_node(unit_node, "family")
-            intf = next((intf for intf in have if intf["name"] == config["name"]), None)
             if intf:
+                for key in (
+                    "virtual_gateway_accept_data",
+                    "virtual_gateway_v4_mac",
+                    "virtual_gateway_v6_mac",
+                ):
+                    if key in intf:
+                        build_child_xml_node(
+                            unit_node, key.replace("_", "-"), None, {"delete": "delete"},
+                        )
                 if "description" in intf:
                     build_child_xml_node(
                         unit_node,

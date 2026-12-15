@@ -30,6 +30,9 @@ from unittest.mock import patch
 
 from lxml import etree
 
+from ansible_collections.juniper.device.plugins.module_utils.network.junos.config.bgp_global.bgp_global import (
+    Bgp_global,
+)
 from ansible_collections.juniper.device.plugins.modules import junos_bgp_global
 from ansible_collections.junipernetworks.junos.tests.unit.modules.utils import set_module_args
 
@@ -107,6 +110,176 @@ class TestJunosBgp_globalModule(TestJunosModule):
             for policy_type, expected in policies.items():
                 self.assertEqual(scope.xpath("nc:" + policy_type + "/text()", namespaces=namespace), expected)
 
+    def test_junos_bgp_global_rendered_dynamic_neighbors(self):
+        config = {
+            "groups": [
+                {
+                    "name": "TEST",
+                    "dynamic_neighbors": [
+                        {
+                            "name": "T1",
+                            "peer_auto_discovery": {
+                                "family": {"inet6": {"ipv6_nd": True}},
+                                "interfaces": [
+                                    {"name": "et-0/0/11.100", "disable": True},
+                                    {"name": "et-0/0/22.100", "disable": False},
+                                ],
+                            },
+                        },
+                    ],
+                },
+            ],
+        }
+        set_module_args(dict(config=config, state="rendered"))
+        rendered = self.execute_module(changed=False)["rendered"]
+        root = etree.fromstring(rendered.encode())
+        namespace = {"nc": "urn:ietf:params:xml:ns:netconf:base:1.0"}
+
+        dynamic_neighbor = root.find(".//nc:dynamic-neighbor", namespace)
+        self.assertEqual(dynamic_neighbor.findtext("nc:name", namespaces=namespace), "T1")
+        self.assertIsNotNone(
+            dynamic_neighbor.find(
+                "nc:peer-auto-discovery/nc:family/nc:inet6/nc:ipv6-nd",
+                namespace,
+            ),
+        )
+        interfaces = dynamic_neighbor.findall(
+            "nc:peer-auto-discovery/nc:interface",
+            namespace,
+        )
+        self.assertEqual(
+            interfaces[0].findtext("nc:name", namespaces=namespace),
+            "et-0/0/11.100",
+        )
+        self.assertIsNotNone(interfaces[0].find("nc:disable", namespace))
+        self.assertEqual(
+            interfaces[1].find("nc:disable", namespace).get("delete"),
+            "delete",
+        )
+
+    def test_junos_bgp_global_parsed_dynamic_neighbors(self):
+        parsed_str = """
+            <rpc-reply><configuration><protocols><bgp>
+                <group><name>TEST</name>
+                    <dynamic-neighbor><name>T1</name><peer-auto-discovery>
+                        <family><inet6><ipv6-nd/></inet6></family>
+                        <interface><name>et-0/0/11.100</name></interface>
+                        <interface><name>et-0/0/22.100</name><disable/></interface>
+                    </peer-auto-discovery></dynamic-neighbor>
+                </group>
+            </bgp></protocols></configuration></rpc-reply>
+        """
+        set_module_args(dict(running_config=parsed_str, state="parsed"))
+        parsed = self.execute_module(changed=False)["parsed"]
+
+        self.assertEqual(
+            parsed["groups"][0]["dynamic_neighbors"],
+            [
+                {
+                    "name": "T1",
+                    "peer_auto_discovery": {
+                        "family": {"inet6": {"ipv6_nd": True}},
+                        "interfaces": [
+                            {"name": "et-0/0/11.100"},
+                            {"name": "et-0/0/22.100", "disable": True},
+                        ],
+                    },
+                },
+            ],
+        )
+
+    def test_junos_bgp_global_deleted_dynamic_neighbor(self):
+        set_module_args(
+            dict(
+                config={
+                    "groups": [
+                        {
+                            "name": "TEST",
+                            "dynamic_neighbors": [{"name": "T1"}],
+                        },
+                    ],
+                },
+                state="deleted",
+            ),
+        )
+        commands = [
+            '<nc:protocols xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0">'
+            "<nc:bgp><nc:group><nc:name>TEST</nc:name>"
+            '<nc:dynamic-neighbor delete="delete"><nc:name>T1</nc:name>'
+            "</nc:dynamic-neighbor></nc:group></nc:bgp></nc:protocols>",
+            '<nc:routing-options xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0"/>',
+        ]
+        result = self.execute_module(changed=True, commands=commands)
+        self.assertEqual(sorted(result["commands"]), sorted(commands))
+
+    def test_junos_bgp_global_deleted_dynamic_neighbor_attributes(self):
+        set_module_args(
+            dict(
+                config={
+                    "groups": [
+                        {
+                            "name": "TEST",
+                            "dynamic_neighbors": [
+                                {
+                                    "name": "T1",
+                                    "peer_auto_discovery": {
+                                        "family": {"inet6": {"ipv6_nd": True}},
+                                        "interfaces": [
+                                            {
+                                                "name": "et-0/0/11.100",
+                                                "disable": True,
+                                            },
+                                        ],
+                                    },
+                                },
+                            ],
+                        },
+                    ],
+                },
+                state="deleted",
+            ),
+        )
+        commands = [
+            '<nc:protocols xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0">'
+            "<nc:bgp><nc:group><nc:name>TEST</nc:name><nc:dynamic-neighbor>"
+            "<nc:name>T1</nc:name><nc:peer-auto-discovery><nc:family><nc:inet6>"
+            '<nc:ipv6-nd delete="delete"/></nc:inet6></nc:family><nc:interface>'
+            "<nc:name>et-0/0/11.100</nc:name>"
+            '<nc:disable delete="delete"/></nc:interface>'
+            "</nc:peer-auto-discovery></nc:dynamic-neighbor></nc:group></nc:bgp>"
+            "</nc:protocols>",
+            '<nc:routing-options xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0"/>',
+        ]
+        result = self.execute_module(changed=True, commands=commands)
+        self.assertEqual(sorted(result["commands"]), sorted(commands))
+
+    def test_dynamic_neighbor_delete_with_null_optional_values(self):
+        group = etree.Element("group")
+        renderer = Bgp_global.__new__(Bgp_global)
+        renderer._delete_dynamic_neighbors(group, [
+            {"name": "T1", "peer_auto_discovery": None},
+        ])
+        neighbor = group.find("{*}dynamic-neighbor")
+        self.assertEqual(neighbor.get("delete"), "delete")
+        self.assertEqual(neighbor.findtext("{*}name"), "T1")
+
+    def test_dynamic_neighbor_interface_delete_with_null_optional_values(self):
+        group = etree.Element("group")
+        renderer = Bgp_global.__new__(Bgp_global)
+        renderer._delete_dynamic_neighbors(group, [
+            {"name": "T1", "peer_auto_discovery": {
+                "interfaces": [
+                    {"name": "et-0/0/1.0", "disable": None},
+                    {"name": "et-0/0/2.0", "disable": False},
+                ],
+            }},
+        ])
+        interfaces = group.findall(".//{*}interface")
+        self.assertEqual(interfaces[0].get("delete"), "delete")
+        self.assertIsNone(interfaces[0].find("{*}disable"))
+        self.assertIsNone(interfaces[1].get("delete"))
+        self.assertEqual(interfaces[1].find("{*}disable").get("delete"), "delete")
+
     def test_junos_bgp_global_parsed_policy_chains(self):
         parsed_str = """
             <rpc-reply><configuration><protocols><bgp>
@@ -150,6 +323,135 @@ class TestJunosBgp_globalModule(TestJunosModule):
         rendered = self.execute_module(changed=False)["rendered"]
         self.assertIn("<nc:import>IMPORT-A</nc:import>", rendered)
         self.assertIn("<nc:export>EXPORT-A</nc:export>", rendered)
+
+    def test_junos_bgp_global_rendered_traceoptions(self):
+        config = {
+            "traceoptions": {
+                "file": {"filename": "corenet-bgp.log", "size": 5000, "files": 5},
+                "flag": [{"name": name} for name in ("keepalive", "open", "state", "timer")],
+            },
+            "groups": [
+                {
+                    "name": "TEST",
+                    "traceoptions": {
+                        "file": {"filename": "bgp.log", "size": 5000, "world_readable": True},
+                        "flag": [
+                            {
+                                "name": "update",
+                                "detail": True,
+                                "disable": True,
+                                "receive": True,
+                                "send": True,
+                                "filter": {"match_on_prefix": True, "policy": "POLICY"},
+                            },
+                        ],
+                    },
+                    "neighbors": [
+                        {
+                            "neighbor_address": "192.0.2.1",
+                            "traceoptions": {
+                                "file": {"filename": "peer.log", "no_world_readable": True},
+                                "flag": [{"name": "all", "filter": {"set": True}}],
+                            },
+                        },
+                    ],
+                },
+            ],
+        }
+        set_module_args(dict(config=config, state="rendered"))
+        rendered = self.execute_module(changed=False)["rendered"]
+        root = etree.fromstring(rendered.encode())
+        ns = {"nc": "urn:ietf:params:xml:ns:netconf:base:1.0"}
+        global_trace = root.find("nc:bgp/nc:traceoptions", ns)
+        self.assertEqual(global_trace.findtext("nc:file/nc:filename", namespaces=ns), "corenet-bgp.log")
+        self.assertEqual(global_trace.findtext("nc:file/nc:size", namespaces=ns), "5000")
+        self.assertEqual(global_trace.findtext("nc:file/nc:files", namespaces=ns), "5")
+        self.assertEqual(
+            global_trace.xpath("nc:flag/nc:name/text()", namespaces=ns),
+            ["keepalive", "open", "state", "timer"],
+        )
+        group_trace = root.find("nc:bgp/nc:group/nc:traceoptions", ns)
+        self.assertEqual(group_trace.findtext("nc:file/nc:filename", namespaces=ns), "bgp.log")
+        self.assertIsNotNone(group_trace.find("nc:file/nc:world-readable", ns))
+        flag = group_trace.find("nc:flag", ns)
+        self.assertEqual(flag.findtext("nc:name", namespaces=ns), "update")
+        for option in ("detail", "disable", "receive", "send"):
+            self.assertIsNotNone(flag.find("nc:" + option, ns))
+        self.assertEqual(flag.findtext("nc:filter/nc:match-on", namespaces=ns), "prefix")
+        self.assertEqual(flag.findtext("nc:filter/nc:policy", namespaces=ns), "POLICY")
+        peer_trace = root.find("nc:bgp/nc:group/nc:neighbor/nc:traceoptions", ns)
+        self.assertIsNotNone(peer_trace.find("nc:file/nc:no-world-readable", ns))
+        self.assertIsNotNone(peer_trace.find("nc:flag/nc:filter", ns))
+
+    def test_junos_bgp_global_traceoptions_false_values(self):
+        config = {
+            "traceoptions": {
+                "file": {"filename": "bgp.log", "world_readable": False},
+                "flag": [
+                    {"name": "state", "detail": False, "filter": {"set": False}},
+                    {"name": "update", "filter": {"match_on_prefix": False}},
+                ],
+            },
+        }
+        set_module_args(dict(config=config, state="rendered"))
+        rendered = self.execute_module(changed=False)["rendered"]
+        root = etree.fromstring(rendered.encode())
+        ns = {"nc": "urn:ietf:params:xml:ns:netconf:base:1.0"}
+        trace = root.find("nc:bgp/nc:traceoptions", ns)
+        self.assertEqual(trace.find("nc:file/nc:world-readable", ns).get("delete"), "delete")
+        flags = trace.findall("nc:flag", ns)
+        self.assertEqual(flags[0].find("nc:detail", ns).get("delete"), "delete")
+        self.assertEqual(flags[0].find("nc:filter", ns).get("delete"), "delete")
+        self.assertEqual(flags[1].find("nc:filter/nc:match-on", ns).get("delete"), "delete")
+
+    def test_junos_bgp_global_traceoptions_merged(self):
+        config = {
+            "traceoptions": {"file": {"filename": "bgp.log"}, "flag": [{"name": "state"}]},
+            "groups": [{"name": "TEST", "traceoptions": {"flag": [{"name": "all"}]}}],
+        }
+        for changed in (True, False):
+            with self.subTest(changed=changed):
+                self.load_config.return_value = "configuration diff" if changed else None
+                self.mock_commit_configuration.reset_mock()
+                set_module_args(dict(config=config, state="merged"))
+                result = self.execute_module(changed=changed)
+                root = etree.fromstring(result["commands"][0].encode())
+                ns = {"nc": "urn:ietf:params:xml:ns:netconf:base:1.0"}
+                self.assertEqual(
+                    root.findtext("nc:bgp/nc:traceoptions/nc:flag/nc:name", namespaces=ns),
+                    "state",
+                )
+                self.assertEqual(
+                    root.findtext("nc:bgp/nc:group/nc:traceoptions/nc:flag/nc:name", namespaces=ns),
+                    "all",
+                )
+                self.assertEqual(self.mock_commit_configuration.call_count, int(changed))
+
+    def test_junos_bgp_global_traceoptions_rejects_filter_conflicts(self):
+        for filter_options in ({"set": False, "policy": "POLICY"}, {"set": False, "match_on_prefix": True}):
+            with self.subTest(filter_options=filter_options):
+                set_module_args(
+                    dict(
+                        config={"traceoptions": {"flag": [{"name": "update", "filter": filter_options}]}},
+                        state="rendered",
+                    ),
+                )
+                result = self.execute_module(failed=True)
+                self.assertIn("filter set: false cannot be combined", result["msg"])
+
+    def test_junos_bgp_global_parsed_traceoptions_file_only(self):
+        parsed_str = """
+            <rpc-reply><configuration><protocols><bgp>
+                <traceoptions><file><filename>bgp.log</filename><size>5m</size></file></traceoptions>
+                <group><name>TEST</name>
+                    <traceoptions><file><filename>group.log</filename></file></traceoptions>
+                </group>
+            </bgp></protocols></configuration></rpc-reply>
+        """
+        set_module_args(dict(running_config=parsed_str, state="parsed"))
+        parsed = self.execute_module(changed=False)["parsed"]
+        self.assertEqual(parsed["traceoptions"]["file"], dict(filename="bgp.log", size=5242880))
+        self.assertEqual(parsed["groups"][0]["traceoptions"]["file"], dict(filename="group.log"))
 
     def test_junos_bgp_global_parsed_traceoptions_flags(self):
         parsed_str = """
@@ -835,6 +1137,27 @@ class TestJunosBgp_globalModule(TestJunosModule):
         )
         result = self.execute_module(changed=False)
         self.assertEqual(result["rendered"], rendered)
+
+    def test_junos_bgp_global_rendered_group_multihop_no_nexthop_change_false(self):
+        set_module_args(
+            dict(
+                config=dict(
+                    groups=[
+                        dict(
+                            name="ANSIBLE_TEST",
+                            multihop=dict(set=True, no_nexthop_change=False),
+                        ),
+                    ],
+                ),
+                state="rendered",
+            ),
+        )
+        result = self.execute_module(changed=False)
+        self.assertIn(
+            "<nc:group><nc:name>ANSIBLE_TEST</nc:name><nc:multihop>"
+            '<nc:no-nexthop-change delete="delete"/></nc:multihop></nc:group>',
+            result["rendered"],
+        )
 
     def test_junos_bgp_global_rendered_neighbor_remove_private_set(self):
         set_module_args(

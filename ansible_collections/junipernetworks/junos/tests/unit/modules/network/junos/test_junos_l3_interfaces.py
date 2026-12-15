@@ -28,10 +28,59 @@ __metaclass__ = type
 
 from unittest.mock import patch
 
+from lxml import etree
+
 from ansible_collections.juniper.device.plugins.modules import junos_l3_interfaces
 from ansible_collections.junipernetworks.junos.tests.unit.modules.utils import set_module_args
 
 from .junos_module import TestJunosModule, load_fixture
+
+
+GATEWAY_CONFIG = dict(
+    name="irb",
+    unit=216,
+    ipv4=[
+        dict(address="10.195.217.66/28", virtual_gateway_address="10.195.217.65"),
+        dict(address="192.0.2.2/24", preferred=True),
+    ],
+    ipv6=[
+        dict(address="fd01:976a:d604:2020::10/64", virtual_gateway_address="fd01:976a:d604:2020::1"),
+    ],
+)
+
+GATEWAY_XML = b"""
+<rpc-reply><configuration><interfaces><interface>
+  <name>irb</name>
+  <unit><name>100</name><family><inet><address><name>192.0.2.1/24</name></address></inet></family></unit>
+  <unit><name>216</name><family>
+    <inet>
+      <address><name>10.195.217.66/28</name><virtual-gateway-address>10.195.217.65</virtual-gateway-address></address>
+      <address><name>192.0.2.2/24</name><preferred/></address>
+    </inet>
+    <inet6><address><name>fd01:976a:d604:2020::10/64</name><virtual-gateway-address>fd01:976a:d604:2020::1</virtual-gateway-address></address></inet6>
+  </family></unit>
+</interface></interfaces></configuration></rpc-reply>
+"""
+
+GATEWAY_UNIT_XML = b"""
+<rpc-reply><configuration><interfaces><interface>
+  <name>irb</name>
+  <unit><name>100</name><virtual-gateway-v4-mac>00:11:22:33:44:55</virtual-gateway-v4-mac></unit>
+  <unit><name>216</name>
+    <virtual-gateway-accept-data/>
+    <virtual-gateway-v4-mac>de:ad:be:ef:ca:fe</virtual-gateway-v4-mac>
+    <virtual-gateway-v6-mac>de:ad:be:ef:ca:ff</virtual-gateway-v6-mac>
+  </unit>
+</interface></interfaces></configuration></rpc-reply>
+"""
+
+GATEWAY_UNIT_CONFIG = dict(
+    name="irb",
+    unit=216,
+    virtual_gateway_accept_data=True,
+    virtual_gateway_v4_mac="de:ad:be:ef:ca:fe",
+    virtual_gateway_v6_mac="de:ad:be:ef:ca:ff",
+)
 
 
 class TestJunosL3InterfacesModule(TestJunosModule):
@@ -254,6 +303,245 @@ class TestJunosL3InterfacesModule(TestJunosModule):
             "</nc:unit></nc:interface></nc:interfaces>",
         ]
         self.execute_module(changed=False, commands=commands)
+
+    def test_eui_64_render_parse_and_gather(self):
+        ns = {"nc": "urn:ietf:params:xml:ns:netconf:base:1.0"}
+        config = [
+            dict(
+                name="irb",
+                unit=222,
+                ipv6=[
+                    dict(address="fd01:976a:d604:2030::/64", eui_64=True),
+                    dict(address="fd01:976a:d604:2031::10/64"),
+                ],
+            ),
+        ]
+        set_module_args(dict(config=config, state="rendered"))
+        rendered = self.execute_module(changed=False)["rendered"]
+        interface = etree.fromstring(rendered.encode()).find("nc:interface", ns)
+        addresses = interface.findall("nc:unit/nc:family/nc:inet6/nc:address", ns)
+        self.assertEqual(addresses[0].find("nc:name", ns).text, "fd01:976a:d604:2030::/64")
+        self.assertIsNotNone(addresses[0].find("nc:eui-64", ns))
+        self.assertEqual(addresses[1].find("nc:name", ns).text, "fd01:976a:d604:2031::10/64")
+        self.assertIsNone(addresses[1].find("nc:eui-64", ns))
+
+        xml = (
+            '<rpc-reply><configuration><interfaces><interface><name>irb</name>'
+            "<unit><name>222</name><family><inet6>"
+            "<address><name>fd01:976a:d604:2030::/64</name><eui-64/></address>"
+            "<address><name>fd01:976a:d604:2031::10/64</name></address>"
+            "</inet6></family></unit></interface></interfaces></configuration></rpc-reply>"
+        )
+        for state in ("parsed", "gathered"):
+            with self.subTest(state=state):
+                args = dict(state=state)
+                if state == "parsed":
+                    args["running_config"] = xml
+                else:
+                    self.get_config.side_effect = lambda *args, **kwargs: etree.fromstring(xml.encode())
+                set_module_args(args)
+                result = self.execute_module(changed=False)
+                ipv6 = result[state][0]["ipv6"]
+                self.assertTrue(ipv6[0]["eui_64"])
+                self.assertNotIn("eui_64", ipv6[1])
+
+    def test_eui_64_false_is_rejected(self):
+        set_module_args(
+            dict(
+                config=[
+                    dict(
+                        name="irb",
+                        unit=222,
+                        ipv6=[dict(address="fd01:976a:d604:2030::/64", eui_64=False)],
+                    ),
+                ],
+                state="rendered",
+            ),
+        )
+        result = self.execute_module(failed=True)
+        self.assertIn("eui_64=false is not supported", result["msg"])
+
+    def test_delete_name_only_does_not_target_nonzero_units(self):
+        self.get_config.side_effect = lambda *args, **kwargs: etree.fromstring(GATEWAY_XML)
+        set_module_args(dict(config=[dict(name="irb")], state="deleted"))
+        result = self.execute_module(changed=False)
+        root = etree.fromstring(result["commands"][0].encode())
+        self.assertEqual(root.findall("{*}interface"), [])
+
+    def test_virtual_gateway_facts(self):
+        for state in ("parsed", "gathered"):
+            with self.subTest(state=state):
+                self.get_config.side_effect = lambda *args, **kwargs: etree.fromstring(GATEWAY_XML)
+                args = dict(state=state)
+                if state == "parsed":
+                    args["running_config"] = GATEWAY_XML.decode()
+                set_module_args(args)
+                result = self.execute_module(changed=False)
+                self.assertEqual(result[state][1], dict(GATEWAY_CONFIG, unit="216"))
+
+    def test_virtual_gateway_rendered_and_action_states(self):
+        ns = {"nc": "urn:ietf:params:xml:ns:netconf:base:1.0"}
+        for state in ("rendered", "merged", "replaced", "overridden", "deleted"):
+            with self.subTest(state=state):
+                self.get_config.side_effect = lambda *args, **kwargs: etree.fromstring(GATEWAY_XML)
+                set_module_args(dict(config=[GATEWAY_CONFIG], state=state))
+                result = self.execute_module(changed=state != "rendered")
+                xml = result["rendered"] if state == "rendered" else result["commands"][0]
+                interfaces = etree.fromstring(xml.encode()).findall("nc:interface", ns)
+                if state in ("replaced", "deleted"):
+                    self.assertEqual(interfaces[0].find("nc:unit/nc:name", ns).text, "216")
+                    for family in ("inet", "inet6"):
+                        address = interfaces[0].find(
+                            "nc:unit/nc:family/nc:{}/nc:address".format(family), ns,
+                        )
+                        self.assertEqual(address.get("delete"), "delete")
+                if state == "overridden":
+                    deleted_units = {
+                        interface.find("nc:unit/nc:name", ns).text: interface
+                        for interface in interfaces[:-1]
+                    }
+                    self.assertEqual(set(deleted_units), {"100", "216"})
+                    self.assertIsNotNone(
+                        deleted_units["216"].find(
+                            "nc:unit/nc:family/nc:inet6/nc:address", ns,
+                        ),
+                    )
+                if state != "deleted":
+                    unit = interfaces[-1].find("nc:unit", ns)
+                    for family, expected in (
+                        ("inet", "10.195.217.65"),
+                        ("inet6", "fd01:976a:d604:2020::1"),
+                    ):
+                        gateway = unit.find(
+                            "nc:family/nc:{}/nc:address/nc:virtual-gateway-address".format(family),
+                            ns,
+                        )
+                        self.assertEqual(gateway.text, expected)
+                    ipv4_addresses = unit.findall("nc:family/nc:inet/nc:address", ns)
+                    self.assertEqual(len(ipv4_addresses), 2)
+                    self.assertIsNone(ipv4_addresses[1].find("nc:virtual-gateway-address", ns))
+                    self.assertIsNotNone(ipv4_addresses[1].find("nc:preferred", ns))
+
+    def test_virtual_gateway_unchanged_when_device_reports_no_diff(self):
+        self.get_config.side_effect = lambda *args, **kwargs: etree.fromstring(GATEWAY_XML)
+        for state in ("merged", "replaced", "overridden"):
+            with self.subTest(state=state):
+                set_module_args(dict(config=[GATEWAY_CONFIG], state=state))
+                self.execute_module(changed=False)
+        self.mock_commit_configuration.assert_not_called()
+
+    def test_virtual_gateway_rejected_with_dhcp(self):
+        set_module_args(
+            dict(
+                config=[dict(name="irb", ipv4=[dict(address="dhcp", virtual_gateway_address="192.0.2.1")])],
+                state="rendered",
+            ),
+        )
+        result = self.execute_module(failed=True)
+        self.assertIn("cannot be configured with DHCP", result["msg"])
+
+    def test_gateway_unit_facts(self):
+        for state in ("parsed", "gathered"):
+            with self.subTest(state=state):
+                self.get_config.side_effect = lambda *args, **kwargs: etree.fromstring(GATEWAY_UNIT_XML)
+                args = dict(state=state)
+                if state == "parsed":
+                    args["running_config"] = GATEWAY_UNIT_XML.decode()
+                set_module_args(args)
+                result = self.execute_module(changed=False)
+                self.assertEqual(
+                    result[state],
+                    [
+                        dict(name="irb", unit="100", virtual_gateway_v4_mac="00:11:22:33:44:55"),
+                        dict(GATEWAY_UNIT_CONFIG, unit="216"),
+                    ],
+                )
+
+    def test_gateway_unit_action_states(self):
+        ns = {"nc": "urn:ietf:params:xml:ns:netconf:base:1.0"}
+        tags = ("virtual-gateway-accept-data", "virtual-gateway-v4-mac", "virtual-gateway-v6-mac")
+        for state in ("rendered", "merged", "replaced", "overridden", "deleted"):
+            with self.subTest(state=state):
+                self.get_config.side_effect = lambda *args, **kwargs: etree.fromstring(GATEWAY_UNIT_XML)
+                set_module_args(dict(config=[GATEWAY_UNIT_CONFIG], state=state))
+                result = self.execute_module(changed=state != "rendered")
+                xml = result["rendered"] if state == "rendered" else result["commands"][0]
+                interfaces = etree.fromstring(xml.encode()).findall("nc:interface", ns)
+                if state in ("replaced", "deleted", "overridden"):
+                    deleted_units = {
+                        node.find("nc:unit/nc:name", ns).text: node.find("nc:unit", ns)
+                        for node in (interfaces if state == "deleted" else interfaces[:-1])
+                    }
+                    self.assertEqual(set(deleted_units), {"100", "216"} if state == "overridden" else {"216"})
+                    for tag in tags:
+                        self.assertEqual(deleted_units["216"].find("nc:" + tag, ns).get("delete"), "delete")
+                if state != "deleted":
+                    unit = interfaces[-1].find("nc:unit", ns)
+                    self.assertIsNotNone(unit.find("nc:" + tags[0], ns))
+                    self.assertEqual(unit.find("nc:" + tags[1], ns).text, GATEWAY_UNIT_CONFIG["virtual_gateway_v4_mac"])
+                    self.assertEqual(unit.find("nc:" + tags[2], ns).text, GATEWAY_UNIT_CONFIG["virtual_gateway_v6_mac"])
+
+    def test_gateway_accept_data_false_and_omitted(self):
+        ns = {"nc": "urn:ietf:params:xml:ns:netconf:base:1.0"}
+        self.get_config.side_effect = lambda *args, **kwargs: etree.fromstring(GATEWAY_UNIT_XML)
+        for state in ("merged", "replaced", "overridden", "rendered"):
+            with self.subTest(state=state):
+                set_module_args(dict(config=[dict(name="irb", unit=216, virtual_gateway_accept_data=False)], state=state))
+                result = self.execute_module(changed=state != "rendered")
+                xml = result["rendered"] if state == "rendered" else result["commands"][0]
+                nodes = etree.fromstring(xml.encode()).xpath(
+                    ".//nc:unit[nc:name='216']/nc:virtual-gateway-accept-data", namespaces=ns,
+                )
+                self.assertEqual(len(nodes), 1)
+                self.assertEqual(nodes[0].get("delete"), "delete")
+        set_module_args(dict(config=[dict(name="irb", unit=216)], state="merged"))
+        result = self.execute_module(changed=False)
+        self.assertNotIn("virtual-gateway-accept-data", result["commands"][0])
+
+    def test_gateway_accept_data_false_when_absent(self):
+        self.get_config.side_effect = lambda *args, **kwargs: etree.fromstring(GATEWAY_UNIT_XML)
+        set_module_args(dict(config=[dict(name="irb", unit=100, virtual_gateway_accept_data=False)], state="merged"))
+        result = self.execute_module(changed=False)
+        self.assertNotIn("virtual-gateway-accept-data", result["commands"][0])
+        self.mock_commit_configuration.assert_not_called()
+
+    def test_gateway_unit_replaced_omitted_and_merged_unchanged(self):
+        self.get_config.side_effect = lambda *args, **kwargs: etree.fromstring(GATEWAY_UNIT_XML)
+        set_module_args(dict(config=[dict(name="irb", unit=216)], state="replaced"))
+        result = self.execute_module(changed=True)
+        ns = {"nc": "urn:ietf:params:xml:ns:netconf:base:1.0"}
+        interfaces = etree.fromstring(result["commands"][0].encode()).findall("nc:interface", ns)
+        for tag in ("virtual-gateway-accept-data", "virtual-gateway-v4-mac", "virtual-gateway-v6-mac"):
+            self.assertEqual(interfaces[0].find("nc:unit/nc:" + tag, ns).get("delete"), "delete")
+            self.assertIsNone(interfaces[1].find("nc:unit/nc:" + tag, ns))
+        self.mock_commit_configuration.reset_mock()
+        set_module_args(dict(config=[GATEWAY_UNIT_CONFIG], state="merged"))
+        self.execute_module(changed=False)
+        self.mock_commit_configuration.assert_not_called()
+
+    def test_gateway_unit_facts_with_address_family(self):
+        running_config = GATEWAY_UNIT_XML.replace(
+            b"<unit><name>216</name>",
+            b"<unit><name>216</name><family><inet><address><name>192.0.2.1/24</name>"
+            b"</address></inet></family>",
+        )
+        set_module_args(dict(state="parsed", running_config=running_config.decode()))
+        result = self.execute_module(changed=False)
+        self.assertEqual(
+            result["parsed"][1],
+            dict(GATEWAY_UNIT_CONFIG, unit="216", ipv4=[dict(address="192.0.2.1/24")]),
+        )
+
+    def test_gateway_unit_merge_with_unrelated_non_l3_facts(self):
+        self.get_config.side_effect = lambda *args, **kwargs: etree.fromstring(
+            b"<rpc-reply><configuration><interfaces><interface>"
+            b"<name>xe-0/0/1</name><vlan-tagging/><unit><name>0</name>"
+            b"<family><ethernet-switching/></family></unit></interface>"
+            b"</interfaces></configuration></rpc-reply>",
+        )
+        set_module_args(dict(config=[GATEWAY_UNIT_CONFIG], state="merged"))
+        result = self.execute_module(changed=True)
+        self.assertIn("virtual-gateway-v4-mac", result["commands"][0])
 
     def test_junos_l3_interfaces_merged_comment_01(self):
         original_set_module_args = set_module_args

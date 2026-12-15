@@ -455,7 +455,9 @@ options:
             description: Set an EBGP multihop session.
             type: bool
           no_nexthop_change:
-            description: Do not change next hop to self in advertisements.
+            description:
+              - Do not change next hop to self in advertisements.
+              - Set to C(false) to remove C(no-nexthop-change) without removing C(multihop).
             type: bool
           ttl:
             description: TTL value for the session.
@@ -689,10 +691,14 @@ options:
                 description: Specify maximum number of trace files.
                 type: int
               no_world_readable:
-                description: Don't allow any user to read the log file.
+                description:
+                  - Don't allow any user to read the log file.
+                  - Set to false to remove this option.
                 type: bool
               world_readable:
-                description: Allow any user to read the log file.
+                description:
+                  - Allow any user to read the log file.
+                  - Set to false to remove this option.
                 type: bool
               size:
                 description: Specify maximum trace file size.
@@ -730,26 +736,28 @@ options:
                   - update
                 required: true
               detail:
-                description: Trace detailed information.
+                description: Trace detailed information. Set to false to remove this option.
                 type: bool
               disable:
-                description: Disable this trace flag.
+                description: Disable this trace flag. Set to false to remove this option.
                 type: bool
               receive:
-                description: Trace received packets.
+                description: Trace received packets. Set to false to remove this option.
                 type: bool
               send:
-                description: Trace transmitted packets.
+                description: Trace transmitted packets. Set to false to remove this option.
                 type: bool
               filter:
                 description: Filter to apply to this flag.
                 type: dict
                 suboptions:
                   set:
-                    description: Set filter to apply to this flag.
+                    description:
+                      - Set filter to apply to this flag.
+                      - Set to false to remove the filter.
                     type: bool
                   match_on_prefix:
-                    description: Specify filter based on prefix.
+                    description: Specify filter based on prefix. Set to false to remove this option.
                     type: bool
                   policy:
                     description: Specify filter policy.
@@ -881,6 +889,40 @@ options:
           vpn_apply_export: &vpn_apply_export
             description: Apply BGP export policy when exporting VPN routes.
             type: bool
+          dynamic_neighbors:
+            description: Specify list of BGP dynamic neighbors.
+            type: list
+            elements: dict
+            suboptions:
+              name:
+                description: Specify the dynamic neighbor name.
+                type: str
+              peer_auto_discovery:
+                description: Configure peer auto-discovery.
+                type: dict
+                suboptions:
+                  family:
+                    description: Configure peer auto-discovery families.
+                    type: dict
+                    suboptions:
+                      inet6:
+                        description: Configure IPv6 peer auto-discovery.
+                        type: dict
+                        suboptions:
+                          ipv6_nd:
+                            description: Enable IPv6 neighbor discovery.
+                            type: bool
+                  interfaces:
+                    description: Specify interfaces for peer auto-discovery.
+                    type: list
+                    elements: dict
+                    suboptions:
+                      name:
+                        description: Specify the interface name.
+                        type: str
+                      disable:
+                        description: Disable peer auto-discovery on the interface.
+                        type: bool
           neighbors:
             description: Specify list of neighbors.
             type: list

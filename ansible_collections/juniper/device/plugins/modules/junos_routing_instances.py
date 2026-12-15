@@ -158,6 +158,65 @@ options:
           protect_interface:
             description: Specify name of the protected interface.
             type: str
+          active:
+            description:
+              - Activate or deactivate this interface without removing its configuration.
+              - Gathered facts include this field only when the device reports an explicit active or inactive attribute.
+            type: bool
+      service_type:
+        description: MAC-VRF service type.
+        type: str
+        choices: [vlan-aware, vlan-based, vlan-bundle]
+      vtep_source_interface:
+        description: Layer 3 source interface for VXLAN.
+        type: dict
+        suboptions:
+          name:
+            description: Logical interface name.
+            type: str
+          family:
+            description: Source address family.
+            type: str
+            choices: [inet, inet6]
+      vrf_table_label:
+        description: Enable the VRF table label or remove it when false. Omit to leave it unchanged when merging.
+        type: bool
+      vrf_target:
+        description: Instance route target configuration.
+        type: dict
+        suboptions:
+          target:
+            description: Community used for import and export, for example C(target:4259840401L:216).
+            type: str
+          auto:
+            description: Enable or remove automatic route target derivation.
+            type: bool
+      vlans:
+        description: VLANs belonging to this instance.
+        type: list
+        elements: dict
+        suboptions:
+          name:
+            description: VLAN name.
+            required: true
+            type: str
+          vlan_id:
+            description: VLAN identifier.
+            type: int
+          interfaces:
+            description: Member interface names.
+            type: list
+            elements: str
+          l3_interface:
+            description: Layer 3 interface for this VLAN.
+            type: str
+          vxlan:
+            description: VXLAN settings for this VLAN.
+            type: dict
+            suboptions:
+              vni:
+                description: VXLAN network identifier.
+                type: int
       l2vpn_id:
         description: Layer-2 vpn-id for this instance.
         type: str
@@ -180,7 +239,7 @@ options:
         description: Enable BUM pruning for VPLS instance.
         type: bool
       protocols:
-        description: Protocol address-family prefix-limit configuration.
+        description: Protocol address-family prefix limits or EVPN configuration.
         type: list
         elements: dict
         suboptions:
@@ -197,6 +256,48 @@ options:
           maximum_prefixes:
             description: Maximum number of prefixes accepted for the protocol family.
             type: int
+          encapsulation:
+            description: EVPN encapsulation, such as C(vxlan).
+            type: str
+          default_gateway:
+            description: EVPN default gateway advertisement mode.
+            type: str
+            choices: [advertise, do-not-advertise, no-gateway-community]
+          irb_symmetric_routing:
+            description: Symmetric IRB settings for EVPN.
+            type: dict
+            suboptions:
+              vni:
+                description: VNI used for symmetric routing of EVPN type 2 routes.
+                type: int
+                required: true
+          ip_prefix_routes:
+            description: IP prefix advertisement settings for EVPN type 5 routes.
+            type: dict
+            suboptions:
+              advertise:
+                description: Nexthop advertisement mode for IP prefixes.
+                type: str
+                choices: [gateway-address, direct-nexthop]
+              encapsulation:
+                description: Encapsulation used for IP prefixes.
+                type: str
+                choices: [mpls, vxlan, srv6]
+              vni:
+                description: VNI used for IP prefix routes, independent of the symmetric IRB VNI.
+                type: int
+          vni_options:
+            description: Per-VNI settings for EVPN.
+            type: list
+            elements: dict
+            suboptions:
+              vni:
+                description: VXLAN network identifier.
+                required: true
+                type: int
+              vrf_target:
+                description: Route target community for this VNI.
+                type: str
           threshold:
             description: Percentage of the maximum prefix count that triggers teardown.
             type: int
@@ -204,10 +305,48 @@ options:
         description: Route distinguisher for this instance
         type: str
       routing_options:
-        description: Routing table maximum-prefix configuration.
+        description:
+          - Instance routing options and routing table prefix limits.
+          - Replacing an instance removes the existing routing instance before recreating it; other instance configuration may be removed.
         type: list
         elements: dict
         suboptions:
+          router_id:
+            description: IPv4 router ID for this routing instance.
+            type: str
+          multipath:
+            description: Enable multipath, or explicitly disable it with C(false). Omit to leave it unchanged when merging.
+            type: bool
+          static:
+            description: Static routes in the instance's default routing table. Merging updates only the specified leaves.
+            type: list
+            elements: dict
+            suboptions:
+              destination:
+                description: Destination prefix of the static route.
+                type: str
+                required: true
+              action:
+                description:
+                  - Route action.
+                  - C(discard) and C(reject) are mutually exclusive with I(next_hop).
+                  - C(active) may be used together with I(next_hop).
+                  - C(active) is equivalent to C(active=true) and cannot be combined with C(active=false).
+                choices: [discard, reject, active]
+                type: str
+              next_hop:
+                description: Forwarding next hops. When specified, replaces the route's existing next hops or discard/reject action.
+                type: list
+                elements: str
+              active:
+                description: Configure C(active) if true or C(passive) if false. Omit to preserve this setting when merging.
+                type: bool
+              tag:
+                description: Numeric route tag. At least one of I(action), I(next_hop), I(active), I(install), or I(tag) is required.
+                type: int
+              install:
+                description: Configure C(install) if true or C(no-install) if false, independently of the route action.
+                type: bool
           family:
             description: Address family for the routing table.
             type: str

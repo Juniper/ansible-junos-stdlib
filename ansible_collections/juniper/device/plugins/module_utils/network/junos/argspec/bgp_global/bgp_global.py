@@ -455,6 +455,37 @@ class Bgp_globalArgs(object):  # pylint: disable=R0903
                             "elements": "str",
                             "type": "list",
                         },
+                        "dynamic_neighbors": {
+                            "elements": "dict",
+                            "options": {
+                                "name": {"type": "str"},
+                                "peer_auto_discovery": {
+                                    "options": {
+                                        "family": {
+                                            "options": {
+                                                "inet6": {
+                                                    "options": {
+                                                        "ipv6_nd": {"type": "bool"},
+                                                    },
+                                                    "type": "dict",
+                                                },
+                                            },
+                                            "type": "dict",
+                                        },
+                                        "interfaces": {
+                                            "elements": "dict",
+                                            "options": {
+                                                "name": {"type": "str"},
+                                                "disable": {"type": "bool"},
+                                            },
+                                            "type": "list",
+                                        },
+                                    },
+                                    "type": "dict",
+                                },
+                            },
+                            "type": "list",
+                        },
                         "neighbors": {
                             "elements": "dict",
                             "options": {

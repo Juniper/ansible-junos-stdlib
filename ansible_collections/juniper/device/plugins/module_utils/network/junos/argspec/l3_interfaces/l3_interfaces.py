@@ -27,6 +27,7 @@ class L3_interfacesArgs(object):  # pylint: disable=R0903
                     "options": {
                         "address": {"type": "str"},
                         "preferred": {"type": "bool"},
+                        "virtual_gateway_address": {"type": "str"},
                     },
                     "type": "list",
                 },
@@ -34,7 +35,9 @@ class L3_interfacesArgs(object):  # pylint: disable=R0903
                     "elements": "dict",
                     "options": {
                         "address": {"type": "str"},
+                        "eui_64": {"type": "bool"},
                         "preferred": {"type": "bool"},
+                        "virtual_gateway_address": {"type": "str"},
                     },
                     "type": "list",
                 },
@@ -44,6 +47,9 @@ class L3_interfacesArgs(object):  # pylint: disable=R0903
                 "mtu": {"type": "int"},
                 "vlan_id": {"type": "int"},
                 "vlan_tagging": {"type": "bool"},
+                "virtual_gateway_accept_data": {"type": "bool"},
+                "virtual_gateway_v4_mac": {"type": "str"},
+                "virtual_gateway_v6_mac": {"type": "str"},
             },
             "type": "list",
         },

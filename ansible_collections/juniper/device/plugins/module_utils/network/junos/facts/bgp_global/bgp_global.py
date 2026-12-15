@@ -205,6 +205,10 @@ class Bgp_globalFacts(object):
                     if neighbors_lst:
                         bgp_group["neighbors"] = neighbors_lst
 
+                dynamic_neighbors = self._parse_dynamic_neighbors(groups)
+                if dynamic_neighbors:
+                    bgp_group["dynamic_neighbors"] = dynamic_neighbors
+
                 if bgp_group:
                     bgp_groups.append(bgp_group)
             else:
@@ -238,11 +242,55 @@ class Bgp_globalFacts(object):
                         if neighbors_lst:
                             bgp_group["neighbors"] = neighbors_lst
 
+                    dynamic_neighbors = self._parse_dynamic_neighbors(group)
+                    if dynamic_neighbors:
+                        bgp_group["dynamic_neighbors"] = dynamic_neighbors
+
                     if bgp_group:
                         bgp_groups.append(bgp_group)
             bgp_global["groups"] = bgp_groups
         remove_empties(bgp_global)
         return bgp_global
+
+    def _parse_dynamic_neighbors(self, group):
+        dynamic_neighbors = group.get("dynamic-neighbor", [])
+        if not isinstance(dynamic_neighbors, list):
+            dynamic_neighbors = [dynamic_neighbors]
+
+        parsed_dynamic_neighbors = []
+        for dynamic_neighbor in dynamic_neighbors:
+            parsed_dynamic_neighbor = {}
+            if "name" in dynamic_neighbor:
+                parsed_dynamic_neighbor["name"] = dynamic_neighbor["name"]
+
+            peer_auto_discovery = dynamic_neighbor.get("peer-auto-discovery")
+            if peer_auto_discovery:
+                parsed_discovery = {}
+                family = peer_auto_discovery.get("family", {})
+                inet6 = family.get("inet6", {})
+                if "ipv6-nd" in inet6:
+                    parsed_discovery["family"] = {
+                        "inet6": {"ipv6_nd": True},
+                    }
+
+                interfaces = peer_auto_discovery.get("interface", [])
+                if not isinstance(interfaces, list):
+                    interfaces = [interfaces]
+                parsed_interfaces = []
+                for interface in interfaces:
+                    parsed_interface = {"name": interface.get("name")}
+                    if "disable" in interface:
+                        parsed_interface["disable"] = True
+                    parsed_interfaces.append(parsed_interface)
+                if parsed_interfaces:
+                    parsed_discovery["interfaces"] = parsed_interfaces
+
+                if parsed_discovery:
+                    parsed_dynamic_neighbor["peer_auto_discovery"] = parsed_discovery
+
+            if parsed_dynamic_neighbor:
+                parsed_dynamic_neighbors.append(parsed_dynamic_neighbor)
+        return parsed_dynamic_neighbors
 
     def parse_attrib(self, cfg_dict, conf, type=None):
         if "apply-groups" in conf.keys():
@@ -1012,6 +1060,7 @@ class Bgp_globalFacts(object):
                         flag_lst.append(flag_dict)
 
                 to_dict["flag"] = flag_lst
+            if to_dict:
                 cfg_dict["traceoptions"] = to_dict
         # Read traffic-statistics-labeled-path
         if "traffic-statistics-labeled-path" in conf.keys():
