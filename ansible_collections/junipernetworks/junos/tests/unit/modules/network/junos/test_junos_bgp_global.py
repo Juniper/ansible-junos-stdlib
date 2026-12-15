@@ -30,6 +30,9 @@ from unittest.mock import patch
 
 from lxml import etree
 
+from ansible_collections.juniper.device.plugins.module_utils.network.junos.config.bgp_global.bgp_global import (
+    Bgp_global,
+)
 from ansible_collections.juniper.device.plugins.modules import junos_bgp_global
 from ansible_collections.junipernetworks.junos.tests.unit.modules.utils import set_module_args
 
@@ -249,6 +252,16 @@ class TestJunosBgp_globalModule(TestJunosModule):
         ]
         result = self.execute_module(changed=True, commands=commands)
         self.assertEqual(sorted(result["commands"]), sorted(commands))
+
+    def test_dynamic_neighbor_delete_with_null_optional_values(self):
+        group = etree.Element("group")
+        renderer = Bgp_global.__new__(Bgp_global)
+        renderer._delete_dynamic_neighbors(group, [
+            {"name": "T1", "peer_auto_discovery": None},
+        ])
+        neighbor = group.find("{*}dynamic-neighbor")
+        self.assertEqual(neighbor.get("delete"), "delete")
+        self.assertEqual(neighbor.findtext("{*}name"), "T1")
 
     def test_junos_bgp_global_parsed_policy_chains(self):
         parsed_str = """

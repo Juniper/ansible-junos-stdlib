@@ -361,6 +361,13 @@ class TestJunosL3InterfacesModule(TestJunosModule):
         result = self.execute_module(failed=True)
         self.assertIn("eui_64=false is not supported", result["msg"])
 
+    def test_delete_name_only_does_not_target_nonzero_units(self):
+        self.get_config.side_effect = lambda *args, **kwargs: etree.fromstring(GATEWAY_XML)
+        set_module_args(dict(config=[dict(name="irb")], state="deleted"))
+        result = self.execute_module(changed=False)
+        root = etree.fromstring(result["commands"][0].encode())
+        self.assertEqual(root.findall("{*}interface"), [])
+
     def test_virtual_gateway_facts(self):
         for state in ("parsed", "gathered"):
             with self.subTest(state=state):

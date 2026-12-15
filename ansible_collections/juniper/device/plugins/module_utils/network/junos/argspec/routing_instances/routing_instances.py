@@ -83,7 +83,10 @@ class Routing_instancesArgs(object):  # pylint: disable=R0903
                 "no_vrf_propagate_ttl": {"type": "bool"},
                 "qualified_bum_pruning_mode": {"type": "bool"},
                 "route_distinguisher": {"type": "str"},
-                "service_type": {"type": "str", "choices": ["vlan-aware", "vlan-based", "vlan-bundle"]},
+                "service_type": {
+                    "type": "str",
+                    "choices": ["vlan-aware", "vlan-based", "vlan-bundle"],
+                },
                 "vrf_table_label": {"type": "bool"},
                 "vrf_target": {
                     "type": "dict",
@@ -91,7 +94,10 @@ class Routing_instancesArgs(object):  # pylint: disable=R0903
                 },
                 "vtep_source_interface": {
                     "type": "dict",
-                    "options": {"name": {"type": "str"}, "family": {"type": "str", "choices": ["inet", "inet6"]}},
+                    "options": {
+                        "name": {"type": "str"},
+                        "family": {"type": "str", "choices": ["inet", "inet6"]},
+                    },
                 },
                 "vlans": {
                     "type": "list",
@@ -112,7 +118,7 @@ class Routing_instancesArgs(object):  # pylint: disable=R0903
                         "static": {
                             "type": "list",
                             "elements": "dict",
-                            "required_one_of": [["action", "tag", "next_hop"]],
+                            "required_one_of": [["action", "tag", "next_hop", "active", "install"]],
                             "options": {
                                 "destination": {"type": "str", "required": True},
                                 "action": {"type": "str", "choices": ["discard", "reject", "active"]},

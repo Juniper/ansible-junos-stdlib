@@ -1179,14 +1179,17 @@ class Bgp_global(ConfigBase):
                 group_node,
                 "dynamic-neighbor",
                 None,
-                delete if set(dynamic_neighbor) == {"name"} else None,
+                delete if not any(
+                    key != "name" and value is not None
+                    for key, value in dynamic_neighbor.items()
+                ) else None,
             )
             build_child_xml_node(
                 dynamic_neighbor_node,
                 "name",
                 dynamic_neighbor["name"],
             )
-            peer_auto_discovery = dynamic_neighbor.get("peer_auto_discovery", {})
+            peer_auto_discovery = dynamic_neighbor.get("peer_auto_discovery") or {}
             discovery_node = None
             if "family" in peer_auto_discovery:
                 family = peer_auto_discovery["family"]

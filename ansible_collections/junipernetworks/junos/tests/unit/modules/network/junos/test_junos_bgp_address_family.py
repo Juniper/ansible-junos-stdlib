@@ -2090,6 +2090,7 @@ class TestJunosBgp_address_familyModule(TestJunosModule):
             ({"extended_nexthop": True, "aigp": {"set": True}}, None, None),
             ({"extended_nexthop": False, "aigp": {"set": False}}, "delete", "delete"),
             ({"aigp": {"set": False, "disable": False}}, None, "delete"),
+            ({"aigp": {"set": False, "disable": True}}, None, "delete"),
             ({"extended_nexthop": False}, "delete", None),
             ({"aigp": {"set": True}}, None, None),
         )
@@ -2135,6 +2136,7 @@ class TestJunosBgp_address_familyModule(TestJunosModule):
     def test_junos_bgp_address_family_aigp_disable_values(self):
         for options, expected in (
             ({"disable": True}, "<nc:aigp><nc:disable/></nc:aigp>"),
+            ({"set": True, "disable": True}, "<nc:aigp><nc:disable/></nc:aigp>"),
             ({"set": True, "disable": False}, '<nc:aigp><nc:disable delete="delete"/></nc:aigp>'),
             ({"disable": False}, '<nc:aigp><nc:disable delete="delete"/></nc:aigp>'),
         ):

@@ -175,7 +175,7 @@ class Routing_instancesFacts(object):
             interfaces_list = []
             for interface in utils.to_list(instance["interface"]):
                 entry = self.parse_interface(interface)
-                if instance.get("instance-type") == "mac-vrf" or "@inactive" in interface or "@active" in interface:
+                if "@inactive" in interface or "@active" in interface:
                     entry["active"] = interface.get("@inactive") != "inactive"
                 interfaces_list.append(entry)
             instance_dict["interfaces"] = interfaces_list
@@ -277,7 +277,7 @@ class Routing_instancesFacts(object):
                     entry["tag"] = int(tag_value)
                 if "install" in route or "no-install" in route:
                     entry["install"] = "install" in route
-                if "action" in entry or "tag" in entry or entry.get("next_hop"):
+                if any(key in entry for key in ("action", "tag", "next_hop", "active", "install")):
                     general.setdefault("static", []).append(entry)
             if general:
                 routing_options_list.append(general)

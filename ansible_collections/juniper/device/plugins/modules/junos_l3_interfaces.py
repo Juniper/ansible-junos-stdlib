@@ -62,6 +62,7 @@ options:
       unit:
         description:
         - Logical interface number. Value of C(unit) should be of type integer
+        - For C(deleted), omitting this option targets unit C(0), not all units of the interface.
         default: 0
         type: int
       description:

@@ -159,7 +159,9 @@ options:
             description: Specify name of the protected interface.
             type: str
           active:
-            description: Activate or deactivate this interface without removing its configuration.
+            description:
+              - Activate or deactivate this interface without removing its configuration.
+              - Gathered facts include this field only when the device reports an explicit active or inactive attribute.
             type: bool
       service_type:
         description: MAC-VRF service type.
@@ -303,7 +305,9 @@ options:
         description: Route distinguisher for this instance
         type: str
       routing_options:
-        description: Instance routing options and routing table prefix limits.
+        description:
+          - Instance routing options and routing table prefix limits.
+          - Replacing an instance removes the existing routing instance before recreating it; other instance configuration may be removed.
         type: list
         elements: dict
         suboptions:
@@ -327,6 +331,7 @@ options:
                   - Route action.
                   - C(discard) and C(reject) are mutually exclusive with I(next_hop).
                   - C(active) may be used together with I(next_hop).
+                  - C(active) is equivalent to C(active=true) and cannot be combined with C(active=false).
                 choices: [discard, reject, active]
                 type: str
               next_hop:
@@ -337,7 +342,7 @@ options:
                 description: Configure C(active) if true or C(passive) if false. Omit to preserve this setting when merging.
                 type: bool
               tag:
-                description: Numeric route tag. Required when neither I(action) nor I(next_hop) is specified.
+                description: Numeric route tag. At least one of I(action), I(next_hop), I(active), I(install), or I(tag) is required.
                 type: int
               install:
                 description: Configure C(install) if true or C(no-install) if false, independently of the route action.

@@ -457,7 +457,7 @@ options:
           no_nexthop_change:
             description:
               - Do not change next hop to self in advertisements.
-              - Set to V(false) to remove C(no-nexthop-change) without removing C(multihop).
+              - Set to C(false) to remove C(no-nexthop-change) without removing C(multihop).
             type: bool
           ttl:
             description: TTL value for the session.

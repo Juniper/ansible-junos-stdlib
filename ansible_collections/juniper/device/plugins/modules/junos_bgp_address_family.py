@@ -187,11 +187,13 @@ options:
                     description:
                       - Set AIGP.
                       - Set to false to remove AIGP, including any disable setting.
+                      - When false, takes precedence over I(disable).
                     type: bool
                   disable:
                     description:
                       - Do not allow sending and receiving of AIGP attribute.
                       - Set to false to remove the disable setting.
+                      - When I(set) is true or omitted, this controls the disable statement within AIGP.
                     type: bool
               damping:
                 description: Enable route flap damping.
