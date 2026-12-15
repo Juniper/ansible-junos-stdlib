@@ -75,14 +75,14 @@ class Routing_instances(ConfigBase):
         result = {"changed": False}
         state = self._module.params["state"]
 
-        if self.state in self.ACTION_STATES or self.state == "purged":
+        if state in self.ACTION_STATES or state == "purged":
             existing_routing_instances_facts = self.get_routing_instances_facts()
         else:
             existing_routing_instances_facts = {}
         if state == "gathered":
             existing_routing_instances_facts = self.get_routing_instances_facts()
             result["gathered"] = existing_routing_instances_facts
-        elif self.state == "parsed":
+        elif state == "parsed":
             running_config = self._module.params["running_config"]
             if not running_config:
                 self._module.fail_json(
@@ -91,7 +91,7 @@ class Routing_instances(ConfigBase):
             result["parsed"] = self.get_routing_instances_facts(
                 data=running_config,
             )
-        elif self.state == "rendered":
+        elif state == "rendered":
             config_xmls = self.set_config(existing_routing_instances_facts)
             if config_xmls:
                 result["rendered"] = config_xmls[0]
@@ -217,7 +217,8 @@ class Routing_instances(ConfigBase):
                   the current configuration
         """
         instance_xml = []
-        existing = {item["name"]: item for item in have} if self.state == "merged" else {}
+        # Replace and override delete each selected instance before recreating it.
+        existing = {item["name"]: item for item in have} if self._module.params["state"] == "merged" else {}
         rinst_node = None
         for instance in want:
             rinst_node = build_root_xml_node("instance")
@@ -452,7 +453,9 @@ class Routing_instances(ConfigBase):
             if option.get("router_id") is not None and option["router_id"] != current.get("router_id"):
                 build_child_xml_node(routing_options_node, "router-id", option["router_id"])
             multipath = option.get("multipath")
-            if multipath is not None and (self.state == "rendered" or multipath != current.get("multipath", False)):
+            if multipath is not None and (
+                self._module.params["state"] == "rendered" or multipath != current.get("multipath", False)
+            ):
                 build_child_xml_node(routing_options_node, "multipath", attrib=None if multipath else {"delete": "delete"})
             if option.get("static"):
                 static = build_child_xml_node(routing_options_node, "static")

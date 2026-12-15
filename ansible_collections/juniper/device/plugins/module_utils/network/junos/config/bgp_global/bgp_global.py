@@ -1221,16 +1221,17 @@ class Bgp_global(ConfigBase):
                     interface_node = build_child_xml_node(
                         discovery_node,
                         "interface",
-                        None,
-                        delete if set(interface) == {"name"} else None,
+                        attrib=delete if not any(
+                            key != "name" and value is not None
+                            for key, value in interface.items()
+                        ) else None,
                     )
                     build_child_xml_node(interface_node, "name", interface["name"])
-                    if "disable" in interface:
+                    if interface.get("disable") is not None:
                         build_child_xml_node(
                             interface_node,
                             "disable",
-                            None,
-                            delete,
+                            attrib=delete,
                         )
 
     def _delete_requested_attributes(self, node, want, parser):

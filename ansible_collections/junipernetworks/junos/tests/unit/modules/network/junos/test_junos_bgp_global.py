@@ -263,6 +263,23 @@ class TestJunosBgp_globalModule(TestJunosModule):
         self.assertEqual(neighbor.get("delete"), "delete")
         self.assertEqual(neighbor.findtext("{*}name"), "T1")
 
+    def test_dynamic_neighbor_interface_delete_with_null_optional_values(self):
+        group = etree.Element("group")
+        renderer = Bgp_global.__new__(Bgp_global)
+        renderer._delete_dynamic_neighbors(group, [
+            {"name": "T1", "peer_auto_discovery": {
+                "interfaces": [
+                    {"name": "et-0/0/1.0", "disable": None},
+                    {"name": "et-0/0/2.0", "disable": False},
+                ],
+            }},
+        ])
+        interfaces = group.findall(".//{*}interface")
+        self.assertEqual(interfaces[0].get("delete"), "delete")
+        self.assertIsNone(interfaces[0].find("{*}disable"))
+        self.assertIsNone(interfaces[1].get("delete"))
+        self.assertEqual(interfaces[1].find("{*}disable").get("delete"), "delete")
+
     def test_junos_bgp_global_parsed_policy_chains(self):
         parsed_str = """
             <rpc-reply><configuration><protocols><bgp>

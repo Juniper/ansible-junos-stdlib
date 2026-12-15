@@ -333,6 +333,64 @@ class TestJunosRouting_instancesModule(TestJunosModule):
                     self.assertEqual(self.instance_from_command(command), {"name": "blue"})
             self.mock_commit_configuration.assert_not_called()
 
+    def test_static_routes_replace_and_override_delete_instance_before_recreation(self):
+        xml = (
+            "<rpc-reply><configuration><routing-instances><instance><name>blue</name><routing-options>"
+            "<static><route><name>1.1.1.1/32</name><next-hop>5.5.5.5</next-hop>"
+            "<tag>5</tag></route><route><name>2.2.2.2/32</name><discard/></route>"
+            "</static></routing-options></instance></routing-instances></configuration></rpc-reply>"
+        )
+        desired = [dict(name="blue", routing_options=[dict(static=[
+            dict(destination="1.1.1.1/32", next_hop=["5.5.5.5"]),
+        ])])]
+        with patch.object(self, "load_fixtures"):
+            self.execute_show_command.return_value = xml
+            for state in ("replaced", "overridden"):
+                with self.subTest(state=state):
+                    self.load_config.return_value = "diff"
+                    set_module_args(dict(config=desired, state=state))
+                    command, = self.execute_module(changed=True)["commands"]
+                    instances = xmltodict.parse(
+                        command, process_namespaces=True,
+                        namespaces={"urn:ietf:params:xml:ns:netconf:base:1.0": None},
+                    )["routing-instances"]["instance"]
+                    self.assertEqual(instances[0], {"@delete": "delete", "name": "blue"})
+                    self.assertEqual(instances[-1]["routing-options"]["static"]["route"], {
+                        "name": "1.1.1.1/32", "next-hop": "5.5.5.5",
+                    })
+
+    def test_static_route_prunes_noop_but_keeps_other_change(self):
+        xml = (
+            "<rpc-reply><configuration><routing-instances><instance><name>blue</name><routing-options>"
+            "<static><route><name>1.1.1.1/32</name><discard/></route>"
+            "<route><name>2.2.2.2/32</name><reject/></route></static>"
+            "</routing-options></instance></routing-instances></configuration></rpc-reply>"
+        )
+        with patch.object(self, "load_fixtures"):
+            self.execute_show_command.return_value = xml
+            self.load_config.return_value = "diff"
+            routes = [
+                dict(destination="1.1.1.1/32", action="discard"),
+                dict(destination="2.2.2.2/32", action="reject", tag=8),
+            ]
+            set_module_args(dict(config=[dict(name="blue", routing_options=[dict(static=routes)])]))
+            command, = self.execute_module(changed=True)["commands"]
+            self.assertEqual(self.instance_from_command(command)["routing-options"]["static"]["route"], {
+                "name": "2.2.2.2/32", "tag": {"metric-value": "8"},
+            })
+
+    def test_vtep_source_without_address_family(self):
+        xml = (
+            "<rpc-reply><configuration><routing-instances><instance><name>blue</name>"
+            "<vtep-source-interface><interface-name>lo0.0</interface-name></vtep-source-interface>"
+            "</instance></routing-instances></configuration></rpc-reply>"
+        )
+        set_module_args(dict(state="parsed", running_config=xml))
+        self.assertEqual(
+            self.execute_module()["parsed"][0]["vtep_source_interface"],
+            {"name": "lo0.0"},
+        )
+
     def test_interface_active_facts_consistent_across_instance_types(self):
         for instance_type in ("mac-vrf", "virtual-router"):
             with self.subTest(instance_type=instance_type):
