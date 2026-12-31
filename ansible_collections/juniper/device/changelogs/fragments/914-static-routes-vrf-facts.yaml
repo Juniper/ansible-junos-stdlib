@@ -1,0 +1,3 @@
+---
+bugfixes:
+  - junos_static_routes - facts no longer crash on routing instances without a rib, on more than one routing instance, or on routes with zero or several next-hops (https://github.com/Juniper/ansible-junos-stdlib/issues/914).

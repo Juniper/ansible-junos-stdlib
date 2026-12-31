@@ -83,7 +83,7 @@ class Static_routesFacts(object):
             )
 
         resources = data.xpath("configuration/routing-options")
-        vrf_resources = data.xpath("configuration/routing-instances")
+        vrf_resources = data.xpath("configuration/routing-instances/instance")
         resources.extend(vrf_resources)
 
         objs = []
@@ -121,10 +121,11 @@ class Static_routesFacts(object):
             route_dict["dest"] = route["name"]
             if route.get("metric"):
                 route_dict["metric"] = route["metric"]["metric-value"]
-            route_dict["next_hop"] = []
-            route_dict["next_hop"].append(
-                {"forward_router_address": route["next-hop"]},
-            )
+            # discard/reject routes have no next-hop, ECMP routes have a list of them
+            next_hops = route.get("next-hop") or []
+            if not isinstance(next_hops, list):
+                next_hops = [next_hops]
+            route_dict["next_hop"] = [{"forward_router_address": hop} for hop in next_hops]
             routes_dict["routes"].append(route_dict)
         # sort routes for deterministic ordering, independent of device return order
         routes_dict["routes"] = sorted(routes_dict["routes"], key=lambda r: r["dest"])
@@ -156,25 +157,21 @@ class Static_routesFacts(object):
                 route_path = conf["routing-options"]["static"].get("route")
                 routes.append(self._create_route_dict("ipv4", route_path))
 
-        if conf.get("routing-instances"):
-            config["vrf"] = conf["routing-instances"]["instance"]["name"]
-            if (
-                conf["routing-instances"]
-                .get("instance")
-                .get("routing-options")
-                .get("rib")
-                .get("name")
-                == config["vrf"] + ".inet6.0"
-            ):
-                if conf["routing-instances"]["instance"]["routing-options"]["rib"].get("static"):
-                    route_path = conf["routing-instances"]["instance"]["routing-options"]["rib"][
-                        "static"
-                    ].get("route")
+        instance = conf.get("instance")
+        if instance:
+            options = instance.get("routing-options") or {}
+            # an instance can have several ribs, or none at all
+            ribs = options.get("rib") or []
+            if isinstance(ribs, dict):
+                ribs = [ribs]
+            for rib in ribs:
+                if rib.get("name") == instance["name"] + ".inet6.0" and rib.get("static"):
+                    route_path = rib["static"].get("route", [])
                     routes.append(self._create_route_dict("ipv6", route_path))
-            if conf["routing-instances"].get("instance").get("routing-options").get("static"):
-                route_path = conf["routing-instances"]["instance"]["routing-options"]["static"].get(
-                    "route",
-                )
+            if options.get("static"):
+                route_path = options["static"].get("route", [])
                 routes.append(self._create_route_dict("ipv4", route_path))
+            if routes:
+                config["vrf"] = instance["name"]
         config["address_families"].extend(routes)
         return utils.remove_empties(config)
